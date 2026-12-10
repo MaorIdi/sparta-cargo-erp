@@ -1,0 +1,17 @@
+services:
+  web:
+    image: odoo:20.0
+    depends_on:
+      - postgres
+    ports:
+      - "8069:8069"
+    environment:
+      - HOST=postgres
+      - USER=odoo
+      - PASSWORD=@Aa123456
+  postgres:
+    image: postgres:alpine3.25
+    environment:
+      - POSTGRES_DB=postgres
+      - POSTGRES_PASSWORD=@Aa123456
+      - POSTGRES_USER=odoo
