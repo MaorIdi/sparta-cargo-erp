@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- List view -->
+    <record id="sparta_shipment_view_list" model="ir.ui.view">
+        <field name="name">sparta.shipment.list</field>
+        <field name="model">sparta.shipment</field>
+        <field name="arch" type="xml">
+            <list string="Shipments">
+                <field name="name"/>
+                <field name="customer_id"/>
+                <field name="origin"/>
+                <field name="destination"/>
+                <field name="depature_date"/>
+                <field name="arrival_date"/>
+                <field name="pieces" optional="show"/>
+                <field name="gross_weight" optional="show"/>
+                <field name="chargeable_weight" readonly="1"/>
+                <field name="status" widget="badge" optional="show"/>
+                <field name="state" widget="badge"
+                       decoration-info="state == 'draft'"
+                       decoration-warning="state == 'in_transit'"
+                       decoration-success="state == 'delivered'"/>
+            </list>
+        </field>
+    </record>
+
+    <!-- Form view -->
+    <record id="sparta_shipment_view_form" model="ir.ui.view">
+        <field name="name">sparta.shipment.form</field>
+        <field name="model">sparta.shipment</field>
+        <field name="arch" type="xml">
+            <form string="Shipment">
+                <header>
+                    <field name="state" widget="statusbar" options="{'clickable': '1'}"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <label for="name"/>
+                        <h1>
+                            <field name="name" placeholder="e.g. AWB 123-45678901"/>
+                        </h1>
+                    </div>
+                    <group string="Shipment Details">
+                        <group>
+                            <field name="customer_id"/>
+                            <field name="status"/>
+                        </group>
+                        <group>
+                            <field name="origin"/>
+                            <field name="destination"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Cargo Details" name="cargo">
+                            <group>
+                                <group string="Cargo">
+                                    <field name="pieces"/>
+                                    <field name="gross_weight"/>
+                                    <field name="cargo_destination"/>
+                                </group>
+                                <group string="Dimensions (per piece)">
+                                    <field name="length_cm"/>
+                                    <field name="width_cm"/>
+                                    <field name="height_cm"/>
+                                </group>
+                            </group>
+                            <group>
+                                <group string="Calculated Weights">
+                                    <field name="volumetric_weight" readonly="1"/>
+                                    <field name="chargeable_weight" readonly="1"/>
+                                </group>
+                            </group>
+                        </page>
+                        <page string="Scheduling" name="scheduling">
+                            <group>
+                                <group>
+                                    <field name="depature_date"/>
+                                    <field name="arrival_date"/>
+                                </group>
+                            </group>
+                        </page>
+                        <page string="Notes" name="notes">
+                            <field name="notes" placeholder="Internal notes about this shipment..."/>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <!-- Search view -->
+    <record id="sparta_shipment_view_search" model="ir.ui.view">
+        <field name="name">sparta.shipment.search</field>
+        <field name="model">sparta.shipment</field>
+        <field name="arch" type="xml">
+            <search string="Shipments">
+                <field name="name"/>
+                <field name="customer_id"/>
+                <field name="origin"/>
+                <field name="destination"/>
+                <filter string="Draft" name="filter_draft" domain="[('state', '=', 'draft')]"/>
+                <filter string="In Transit" name="filter_in_transit" domain="[('state', '=', 'in_transit')]"/>
+                <filter string="Delivered" name="filter_delivered" domain="[('state', '=', 'delivered')]"/>
+                <separator/>
+                <filter string="Cancelled" name="filter_cancelled" domain="[('status', '=', 'cancelled')]"/>
+                <separator/>
+                <filter string="Departure Date" name="filter_departure_date" date="depature_date"/>
+                <filter string="Arrival Date" name="filter_arrival_date" date="arrival_date"/>
+                <group>
+                    <filter string="Customer" name="group_customer" context="{'group_by': 'customer_id'}"/>
+                    <filter string="State" name="group_state" context="{'group_by': 'state'}"/>
+                    <filter string="Status" name="group_status" context="{'group_by': 'status'}"/>
+                    <filter string="Origin" name="group_origin" context="{'group_by': 'origin'}"/>
+                    <filter string="Destination" name="group_destination" context="{'group_by': 'destination'}"/>
+                    <filter string="Departure Date" name="group_departure_date" context="{'group_by': 'depature_date'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <!-- Window action -->
+    <record id="sparta_shipment_action" model="ir.actions.act_window">
+        <field name="name">Shipments</field>
+        <field name="path">shipments</field>
+        <field name="res_model">sparta.shipment</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="sparta_shipment_view_search"/>
+        <!-- Temporary UI defaults: the model declares status default='pending',
+             which is not a valid selection value. Context defaults take
+             precedence in default_get. Remove once the model default is fixed. -->
+        <field name="context">{'default_state': 'draft', 'default_status': 'draft'}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                Create your first shipment
+            </p>
+            <p>
+                Track air cargo shipments from booking to delivery.
+            </p>
+        </field>
+    </record>
+
+</odoo>

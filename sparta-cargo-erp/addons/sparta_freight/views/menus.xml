@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- Root application menu -->
+    <menuitem id="sparta_freight_menu_root"
+              name="Sparta Freight"
+              sequence="10"
+              web_icon="sparta_freight,static/description/icon.png"/>
+
+    <!-- Top-level section -->
+    <menuitem id="sparta_freight_menu_operations"
+              name="Operations"
+              parent="sparta_freight_menu_root"
+              sequence="10"/>
+
+    <!-- Shipments -->
+    <menuitem id="sparta_shipment_menu"
+              name="Shipments"
+              parent="sparta_freight_menu_operations"
+              action="sparta_shipment_action"
+              sequence="10"/>
+
+</odoo>
