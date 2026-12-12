@@ -1,0 +1,48 @@
+# Local environment files (keep safe templates versioned)
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# Local Odoo / PostgreSQL data and database backups
+/postgres_data/
+/odoo_data/
+/backups/
+*.dump
+*.sql.gz
+
+# Python bytecode and virtual environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+
+# Python tooling, tests, and build output
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+.nox/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+*.egg-info/
+/build/
+/dist/
+
+# Logs and temporary files
+*.log
+*.pid
+*.tmp
+*.swp
+*.swo
+*~
+
+# Local editor and operating-system files
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+Desktop.ini
