@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+
+    <!-- Base URL of the mock Priority ERP service (Settings > Technical > System Parameters) -->
+    <record id="param_priority_api_url" model="ir.config_parameter">
+        <field name="key">sparta_freight.priority_api_url</field>
+        <field name="value">http://priority-mock:8000</field>
+    </record>
+
+</odoo>

@@ -15,12 +15,17 @@
                 <field name="arrival_date"/>
                 <field name="pieces" optional="show"/>
                 <field name="gross_weight" optional="show"/>
-                <field name="chargeable_weight" readonly="1"/>
-                <field name="status" widget="badge" optional="show"/>
-                <field name="state" widget="badge"
-                       decoration-info="state == 'draft'"
-                       decoration-warning="state == 'in_transit'"
-                       decoration-success="state == 'delivered'"/>
+                <field name="chargeable_weight"/>
+                <field name="currency_id" column_invisible="1"/>
+                <field name="total_cost" optional="show" sum="Total"/>
+                <field name="priority_sync_status" widget="badge" optional="hide"
+                       decoration-success="priority_sync_status == 'synced'"
+                       decoration-danger="priority_sync_status == 'failed'"/>
+                <field name="status" widget="badge"
+                       decoration-info="status in ('draft', 'quoted')"
+                       decoration-warning="status in ('booked', 'departed', 'arrived')"
+                       decoration-success="status == 'completed'"
+                       decoration-muted="status == 'cancelled'"/>
             </list>
         </field>
     </record>
@@ -32,19 +37,40 @@
         <field name="arch" type="xml">
             <form string="Shipment">
                 <header>
-                    <field name="state" widget="statusbar" options="{'clickable': '1'}"/>
+                    <button name="action_create_quotation" type="object" string="Create Quotation"
+                            class="btn-primary" invisible="status != 'draft'"/>
+                    <button name="action_book" type="object" string="Book"
+                            class="btn-primary" invisible="status != 'quoted'"/>
+                    <button name="action_depart" type="object" string="Mark Departed"
+                            class="btn-primary" invisible="status != 'booked'"/>
+                    <button name="action_arrive" type="object" string="Mark Arrived"
+                            class="btn-primary" invisible="status != 'departed'"/>
+                    <button name="action_complete" type="object" string="Complete"
+                            class="btn-primary" invisible="status != 'arrived'"/>
+                    <button name="action_sync_priority" type="object" string="Sync to Priority"
+                            invisible="status in ('draft', 'cancelled')"/>
+                    <button name="action_cancel" type="object" string="Cancel"
+                            invisible="status not in ('draft', 'quoted', 'booked')"/>
+                    <field name="status" widget="statusbar"
+                           statusbar_visible="draft,quoted,booked,departed,arrived,completed"/>
                 </header>
                 <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_view_sale_orders" type="object"
+                                class="oe_stat_button" icon="edit_square"
+                                invisible="sale_order_count == 0">
+                            <field name="sale_order_count" widget="statinfo" string="Quotations"/>
+                        </button>
+                    </div>
                     <div class="oe_title">
                         <label for="name"/>
                         <h1>
-                            <field name="name" readonly="1" placeholder="e.g. AWB 123-45678901"/>
+                            <field name="name"/>
                         </h1>
                     </div>
                     <group string="Shipment Details">
                         <group>
                             <field name="customer_id"/>
-                            <field name="status"/>
                         </group>
                         <group>
                             <field name="origin"/>
@@ -67,8 +93,22 @@
                             </group>
                             <group>
                                 <group string="Calculated Weights">
-                                    <field name="volumetric_weight" readonly="1"/>
-                                    <field name="chargeable_weight" readonly="1"/>
+                                    <field name="volumetric_weight"/>
+                                    <field name="chargeable_weight"/>
+                                </group>
+                            </group>
+                        </page>
+                        <page string="Pricing" name="pricing">
+                            <group>
+                                <group string="Rates">
+                                    <field name="currency_id" readonly="1"/>
+                                    <field name="rate_per_kg"/>
+                                    <field name="fuel_surcharge_percent"/>
+                                    <field name="handling_fee"/>
+                                </group>
+                                <group string="Calculated Costs">
+                                    <field name="base_freight_cost"/>
+                                    <field name="total_cost"/>
                                 </group>
                             </group>
                         </page>
@@ -79,6 +119,16 @@
                                     <field name="arrival_date"/>
                                 </group>
                             </group>
+                        </page>
+                        <page string="Priority ERP" name="priority">
+                            <group>
+                                <group>
+                                    <field name="priority_sync_status"/>
+                                    <field name="priority_external_id"/>
+                                    <field name="priority_last_sync"/>
+                                </group>
+                            </group>
+                            <field name="priority_sync_error" invisible="not priority_sync_error"/>
                         </page>
                         <page string="Notes" name="notes">
                             <field name="notes" placeholder="Internal notes about this shipment..."/>
@@ -99,17 +149,19 @@
                 <field name="customer_id"/>
                 <field name="origin"/>
                 <field name="destination"/>
-                <filter string="Draft" name="filter_draft" domain="[('state', '=', 'draft')]"/>
-                <filter string="In Transit" name="filter_in_transit" domain="[('state', '=', 'in_transit')]"/>
-                <filter string="Delivered" name="filter_delivered" domain="[('state', '=', 'delivered')]"/>
-                <separator/>
+                <filter string="Draft" name="filter_draft" domain="[('status', '=', 'draft')]"/>
+                <filter string="In Progress" name="filter_in_progress"
+                        domain="[('status', 'in', ('quoted', 'booked', 'departed', 'arrived'))]"/>
+                <filter string="Completed" name="filter_completed" domain="[('status', '=', 'completed')]"/>
                 <filter string="Cancelled" name="filter_cancelled" domain="[('status', '=', 'cancelled')]"/>
+                <separator/>
+                <filter string="Priority Sync Failed" name="filter_sync_failed"
+                        domain="[('priority_sync_status', '=', 'failed')]"/>
                 <separator/>
                 <filter string="Departure Date" name="filter_departure_date" date="depature_date"/>
                 <filter string="Arrival Date" name="filter_arrival_date" date="arrival_date"/>
                 <group>
                     <filter string="Customer" name="group_customer" context="{'group_by': 'customer_id'}"/>
-                    <filter string="State" name="group_state" context="{'group_by': 'state'}"/>
                     <filter string="Status" name="group_status" context="{'group_by': 'status'}"/>
                     <filter string="Origin" name="group_origin" context="{'group_by': 'origin'}"/>
                     <filter string="Destination" name="group_destination" context="{'group_by': 'destination'}"/>
@@ -126,16 +178,13 @@
         <field name="res_model">sparta.shipment</field>
         <field name="view_mode">list,form</field>
         <field name="search_view_id" ref="sparta_shipment_view_search"/>
-        <!-- Temporary UI defaults: the model declares status default='pending',
-             which is not a valid selection value. Context defaults take
-             precedence in default_get. Remove once the model default is fixed. -->
-        <field name="context">{'default_state': 'draft', 'default_status': 'draft'}</field>
+        <field name="context">{}</field>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">
                 Create your first shipment
             </p>
             <p>
-                Track air cargo shipments from booking to delivery.
+                Track air cargo shipments from quotation to delivery.
             </p>
         </field>
     </record>

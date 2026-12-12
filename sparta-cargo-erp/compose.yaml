@@ -16,6 +16,15 @@ services:
       - ./addons:/mnt/extra-addons
     restart: unless-stopped
 
+  # Simulated Priority ERP REST API (not a real Priority installation)
+  priority-mock:
+    image: python:3.12-alpine
+    command: ["python", "-u", "/app/server.py"]
+    volumes:
+      - ./mock_services/priority_mock:/app:ro
+    ports:
+      - "127.0.0.1:8000:8000"
+    restart: unless-stopped
 
   postgres:
     image: postgres:alpine3.25

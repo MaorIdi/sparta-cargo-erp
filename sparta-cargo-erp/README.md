@@ -1,180 +1,182 @@
 # Sparta Cargo ERP
 
-Local Odoo development environment for Sparta Cargo, managed with Docker Compose.
-The repository currently provides the service configuration and directories for
-custom addons, documentation, and mock integrations; those directories are empty.
+A small air cargo management module for **Odoo 20**, built as a learning and portfolio
+project. It manages air freight shipments, prices them by chargeable weight, creates
+Sales quotations, and sends shipment data to a **simulated** Priority ERP REST API.
 
-## Requirements
+This is an MVP for local development. It is not production-ready.
 
-- Docker Engine with Docker Compose v2, or Docker Desktop.
-- Git.
-- Available host ports `8069` (Odoo) and `5433` (PostgreSQL).
+## Features
 
-Run the commands below from the directory containing `compose.yaml`. Shell examples
-use Bash, including Git Bash on Windows.
+- **Shipments** (`sparta.shipment`): customer, route, schedule, pieces, weight and dimensions.
+- **Automatic references** `SPT-00001`, `SPT-00002`, ... from a native `ir.sequence`.
+  References are unique (database constraint) and are not copied when a shipment is duplicated.
+- **Weights**: volumetric weight `L x W x H x pieces / 6000` and chargeable weight
+  `max(gross, volumetric)`, stored computed fields.
+- **Pricing**: rate per kg, fuel surcharge %, handling fee, base freight cost and total
+  cost, as Odoo monetary fields in the company currency.
+- **Workflow**: Draft → Quoted → Booked → Departed → Arrived → Completed, with
+  Cancel allowed from Draft, Quoted and Booked. Transitions are validated on the server.
+- **Sales integration**: "Create Quotation" creates a `sale.order` for the shipment
+  customer with an "Air Freight Service" line at the shipment total. One active quotation
+  per shipment. Smart button on the shipment, shipment field on the sales order.
+- **Mock Priority ERP sync**: "Sync to Priority" posts the shipment as JSON, stores the
+  returned Priority ID, sync status, last sync time and last error.
+- **Validation**: positive weight, pieces and dimensions; case-insensitive
+  origin/destination check; arrival after departure; non-negative pricing.
+- **Access rights**: internal users can create, read and update shipments, and delete
+  only draft shipments (Odoo 20 `ir.access` with a domain).
+- **Tests**: 19 automated tests; external HTTP calls are mocked.
+- **SQL examples**: `docs/reporting_queries.sql`.
 
-## Quick start
+## Architecture
 
-1. Create your local environment file **only if `.env` does not already exist**:
+```
+Browser ──HTTP──> web (Odoo 20) ──SQL──> postgres (PostgreSQL)
+                      │
+                      └──HTTP/JSON──> priority-mock (Python, simulated Priority ERP)
+```
 
-   ```bash
-   cp .env.example .env
+| Path | Purpose |
+|------|---------|
+| `compose.yaml` | Services `web`, `postgres`, `priority-mock` |
+| `addons/sparta_freight/models/shipment.py` | Shipment model: fields, computations, constraints, workflow, quotation and sync |
+| `addons/sparta_freight/models/sale_order.py` | Adds `shipment_id` to `sale.order` (`_inherit`) |
+| `addons/sparta_freight/views/` | List, form and search views, menus, sales order form extension |
+| `addons/sparta_freight/data/` | Sequence, service product, Priority URL system parameter |
+| `addons/sparta_freight/security/ir.access.csv` | Access rights |
+| `addons/sparta_freight/tests/` | Automated tests |
+| `mock_services/priority_mock/server.py` | Mock Priority ERP REST API (Python standard library only) |
+| `docs/reporting_queries.sql` | PostgreSQL reporting queries |
+| `docs/interview-guide.html` | Study guide (Hebrew) |
+
+## Setup (Windows PowerShell)
+
+Requirements: Docker Desktop with Compose v2, free ports `8069`, `5433` and `8000`.
+
+Run all commands from the folder that contains `compose.yaml`.
+
+1. Create the local environment file once, then set a local password in it
+   (`ODOO_PASSWORD` and `POSTGRES_PASSWORD` must match):
+
+   ```powershell
+   if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+   notepad .env
    ```
 
-2. Edit `.env` and replace the placeholder passwords:
-   - Keep `ODOO_HOST=postgres`, the Compose database service name.
-   - Set `ODOO_USER` and `POSTGRES_USER` to the same value.
-   - Set `ODOO_PASSWORD` and `POSTGRES_PASSWORD` to the same strong password.
+   `.env` is ignored by Git. Compose reads it for every `up` command; without it the
+   containers are created with empty database credentials.
 
-   Do not commit `.env` or put real credentials in `.env.example`.
+2. Start the services:
 
-3. Start the services and inspect their status:
-
-   ```bash
+   ```powershell
    docker compose up -d
-   docker compose ps -a
-   docker compose logs -f web
+   docker compose ps
    ```
 
-4. Open [http://localhost:8069](http://localhost:8069).
+3. Open http://localhost:8069. If the database `sparta_dev` is not yet an Odoo database,
+   create it from the database manager and install **Sparta Freight Management** from Apps
+   (this also installs Sales).
 
-Press `Ctrl+C` to stop following logs; containers continue running in the background.
+### Upgrade the module after code changes
 
-### First-time database setup
+Python changes need a restart; changes to fields, XML or data files need a module upgrade.
 
-PostgreSQL creates the database named by `POSTGRES_DB` when its data volume is first
-initialized. This does **not** initialize Odoo's schema.
+```powershell
+docker compose exec -T web sh -c 'odoo -d sparta_dev -u sparta_freight --stop-after-init --no-http --db_host $HOST --db_user $USER --db_password $PASSWORD'
+docker compose restart web
+```
 
-Use Odoo's database manager at
-[http://localhost:8069/web/database/manager](http://localhost:8069/web/database/manager)
-to create a new Odoo database with a name that does not already exist. If you want
-to use the pre-created `sparta_dev` database instead, it must first be initialized
-with Odoo's database initialization tools.
+The `$HOST`, `$USER` and `$PASSWORD` variables are expanded inside the container from its
+own environment (single quotes stop PowerShell from expanding them).
 
-The Odoo database-manager master password is separate from the PostgreSQL password.
-This repository does not configure it; configure a secure master password before
-exposing the application beyond local development.
+### Run the tests
 
-## Services
+Tests run in a separate database, `sparta_test`, so they do not consume `sparta_dev`
+sequence numbers. The first run creates it with `-i`; later runs use `-u`:
 
-- **`web`** uses `odoo:20.0` and serves Odoo at `http://localhost:8069`.
-- **`postgres`** uses `postgres:alpine3.25` and is accessible from the host at
-  `127.0.0.1:5433`. Containers connect to it using `postgres:5432`.
+```powershell
+docker compose exec -T web sh -c 'odoo -d sparta_test -i sparta_freight --test-tags /sparta_freight --stop-after-init --http-port 8070 --db_host $HOST --db_user $USER --db_password $PASSWORD'
+docker compose exec -T web sh -c 'odoo -d sparta_test -u sparta_freight --test-tags /sparta_freight --stop-after-init --http-port 8070 --db_host $HOST --db_user $USER --db_password $PASSWORD'
+```
 
-PostgreSQL has a health check. Odoo starts after PostgreSQL becomes healthy.
-The `web` service currently has no health check: a running container does not
-necessarily mean Odoo is ready. Check its logs and the web interface.
+Look for `0 failed, 0 error(s) of 19 tests` in the output. `--http-port 8070` avoids a
+port clash with the running server.
+
+### Reporting queries
+
+```powershell
+Get-Content docs/reporting_queries.sql | docker compose exec -T postgres psql -U odoo -d sparta_dev
+```
+
+## Mock Priority ERP integration
+
+**Priority ERP is simulated.** `mock_services/priority_mock/server.py` is a small (under 100 lines)
+Python HTTP server that stores data in memory. It does not connect to, or imitate the
+real API format of, a Priority installation.
+
+| Method | Path | Result |
+|--------|------|--------|
+| `POST` | `/api/shipments` | `201` new record, `200` existing record updated, `400` invalid JSON, `422` missing fields |
+| `GET`  | `/api/shipments` | `200` list of received shipments |
+
+- **Idempotency**: the Odoo reference (`SPT-00001`) is the business key. Sending the
+  same shipment again updates the same Priority record and returns the same `priority_id`,
+  so repeated clicks do not create duplicates.
+- **Odoo side** (`action_sync_priority`): `requests.post(..., json=payload, timeout=10)`,
+  `raise_for_status()`, then store `priority_external_id`, `priority_sync_status`,
+  `priority_last_sync`. Connection errors, timeouts, HTTP errors and invalid responses
+  set the status to *Failed* and store the error text; shipment data is not changed.
+  Results are logged with Python `logging`.
+- **URL**: system parameter `sparta_freight.priority_api_url`
+  (default `http://priority-mock:8000`, the Compose service name).
+- **No authentication** is implemented in the mock; a real integration would use a
+  token or API key stored outside the code.
+
+Try it:
+
+```powershell
+# Watch requests arriving at the mock
+docker compose logs -f priority-mock
+# List what the mock has received
+Invoke-RestMethod http://localhost:8000/api/shipments
+# Simulate an outage, click "Sync to Priority" in Odoo, then start it again
+docker compose stop priority-mock
+docker compose start priority-mock
+```
+
+## Technical decisions
+
+- **One workflow field.** The original model had two overlapping fields, `state`
+  (draft / in transit / delivered) and `status` (the full lifecycle). `status` already
+  held the required lifecycle, so it was kept as the single workflow field and `state`
+  was removed. Note: on upgrade Odoo drops the database column of a removed field.
+- **Transitions are validated in `write()`**, so the rule applies to buttons, imports
+  and RPC calls alike. The allowed moves are a plain dictionary in `shipment.py`.
+- **Field name `depature_date`** keeps its original spelling to avoid a database column
+  rename.
+- **Single currency.** Prices use the company currency. Quotations do not convert
+  between currencies.
+- **Sync errors are stored, not raised.** Raising would roll back the transaction and
+  lose the *Failed* status.
+
+## Known limitations
+
+- The mock Priority service keeps data in memory only and has no authentication.
+- Synchronization is manual (button); there is no retry or scheduled job.
+- A shipment is not marked as "changed since last sync" when edited after a sync.
+- Shipments created before the dimension fields became required may have empty
+  dimensions; Odoo cannot add `NOT NULL` to those columns until the records are fixed.
+- No multi-company rules, no invoicing, no tariff tables.
 
 ## Common commands
 
-```bash
-# List service names defined in the Compose configuration
-docker compose config --services
-
-# Show containers, including stopped ones
-docker compose ps -a
-
-# Follow all logs, or a specific service
-docker compose logs -f
-docker compose logs -f web
-docker compose logs -f postgres
-
-# Open a shell in a running container
-docker compose exec web bash
-docker compose exec postgres sh
-
-# Restart Odoo after Python addon changes
-docker compose restart web
-
-# Stop containers without removing them
-docker compose stop
-
-# Remove containers and the Compose network, preserving named volumes
-docker compose down
+```powershell
+docker compose ps                 # service status
+docker compose logs -f web        # Odoo log
+docker compose restart web        # restart Odoo after Python changes
+docker compose exec postgres psql -U odoo -d sparta_dev   # SQL shell
+docker compose down               # stop and remove containers, keep volumes
 ```
 
-Use `exit` to leave a container shell without stopping the container.
-Compose commands use service names such as `web` and `postgres`, not generated
-container names.
-
-The current configuration uses prebuilt images and has no `build:` section, so
-`docker compose up -d --build` does not build a custom application image.
-
-## Database access
-
-With the example username and database:
-
-```bash
-docker compose exec postgres psql -U odoo -d sparta_dev -W
-```
-
-Enter the PostgreSQL password from your local `.env` when prompted. Substitute your
-configured username and database if different. Use `\q` to leave `psql`.
-
-For a database client running on your host, use:
-
-- Host: `127.0.0.1`
-- Port: `5433`
-- User: the value of `POSTGRES_USER`
-- Password: the value of `POSTGRES_PASSWORD`
-- Database: the desired database, for example `sparta_dev`
-
-## Project layout
-
-- `compose.yaml` — Odoo and PostgreSQL service definitions.
-- `.env.example` — versioned environment-variable template.
-- `.env` — private local configuration.
-- `addons/` — custom Odoo modules, mounted at `/mnt/extra-addons` in `web`.
-- `docs/` — project documentation.
-- `mock_services/` — reserved for mock integrations; no mock service is configured yet.
-
-Empty directories are not preserved by Git and may be absent in a fresh clone.
-Create them as needed.
-
-## Custom addons
-
-Place each custom module in its own directory under `addons/`, including its
-`__manifest__.py` and Python package files. The bind mount makes these files
-available inside the Odoo container without rebuilding an image.
-
-After adding a module, enable developer mode in Odoo, update the Apps list, and
-install the module. Restart `web` after Python changes. Changes to module data,
-views, or manifests may also require upgrading the installed module.
-
-There is currently no project-specific automated test or lint configuration.
-
-## Persistent data
-
-Compose manages two named volumes:
-
-- `postgres_data` stores PostgreSQL databases.
-- `odoo_data` stores Odoo's filestore and other application data.
-
-The local `postgres_data/` directory is **not** mounted by the current Compose
-configuration. Docker manages the named volumes separately.
-
-`docker compose down` preserves these volumes. **Do not add `--volumes` or `-v`
-unless you intend to delete the stored databases and Odoo files.** Back up both
-the database and its associated filestore before destructive maintenance.
-
-PostgreSQL initialization variables only take effect when the database volume is
-empty. Changing `.env` does not change credentials in an existing database.
-
-## Troubleshooting
-
-- **Odoo is not reachable:** inspect `docker compose ps -a` and
-  `docker compose logs --tail=100 web`. Confirm port `8069` is available.
-- **Database authentication fails:** verify matching credentials in `.env`.
-  Existing database credentials may differ if the volume was initialized earlier.
-- **A database exists but Odoo reports missing tables:** it may have been created
-  by PostgreSQL without initializing Odoo. See first-time database setup above.
-- **`docker compose exec` fails:** provide both a service and a command, and ensure
-  the service is running, for example `docker compose exec web bash`.
-- **An image cannot be pulled:** verify that the exact image tags in `compose.yaml`
-  are published and accessible. Use deliberately chosen compatible versions.
-- **A shell command is not found inside a container:** container tools differ
-  from host tools. Run Docker commands on the host, and use `sh` if `bash` is absent.
-
-This configuration is intended for local development. Odoo's port is published
-on all host interfaces; PostgreSQL's host port is restricted to loopback.
-Review networking, secrets, backups, TLS, and Odoo configuration before deploying.
+Do not use `docker compose down -v`: it deletes the database volume.
